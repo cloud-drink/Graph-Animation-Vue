@@ -1,0 +1,23 @@
+{
+  "name": "graph-animation-vue",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node ./node_modules/vite/bin/vite.js --config ./vite.config.ts --host 127.0.0.1",
+    "build": "node ./node_modules/vue-tsc/bin/vue-tsc.js -b && node ./node_modules/vite/bin/vite.js build --config ./vite.config.ts",
+    "preview": "node ./node_modules/vite/bin/vite.js preview --config ./vite.config.ts --host 127.0.0.1",
+    "verify:algorithms": "node scripts/verify_algorithms.ts"
+  },
+  "dependencies": {
+    "@vitejs/plugin-vue": "^5.2.4",
+    "d3-delaunay": "^6.0.4",
+    "lucide-vue-next": "^1.0.0",
+    "vue": "^3.5.22"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^5.4.21",
+    "vue-tsc": "^2.2.12"
+  }
+}
