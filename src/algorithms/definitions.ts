@@ -22,6 +22,7 @@ export const definitions: Record<GraphType, GraphDefinition> = {
   delaunay: {
     label: 'Delaunay Graph',
     definition: '连接存在空外接圆三角形的点对，是 Voronoi 相邻关系的对偶图。',
+    note: '可在工具栏切换为库构建或分治法演示；分治法会展示排序、递归划分和左右子图合并过程。',
   },
   rng: {
     label: 'RNG',

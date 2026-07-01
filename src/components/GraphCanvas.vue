@@ -188,7 +188,17 @@ function pointLabelY(point: Point2D) {
             <g class="fortune-built" :clip-path="`url(#fortune-clip-${index})`">
               <path v-for="(cell, cellIndex) in overlay.cells" :key="`built-${cellIndex}`" :d="cell" />
             </g>
+            <path
+              v-for="parabola in overlay.parabolaPaths"
+              :key="`parabola-${parabola.siteId}`"
+              class="fortune-parabola"
+              :d="parabola.path"
+            />
             <path v-for="(path, pathIndex) in overlay.beachLinePaths" :key="`beach-${pathIndex}`" class="beach-line" :d="path" />
+            <g v-for="(breakpoint, breakpointIndex) in overlay.breakpoints" :key="`bp-${breakpointIndex}`" class="breakpoint-marker">
+              <circle :cx="breakpoint.x" :cy="breakpoint.y" r="5" />
+              <text :x="breakpoint.x + 8" :y="breakpoint.y - 7">bp {{ breakpoint.leftSiteId }}|{{ breakpoint.rightSiteId }}</text>
+            </g>
             <line class="sweep-line" :x1="overlay.sweepX" y1="0" :x2="overlay.sweepX" :y2="height" />
             <g v-if="overlay.event?.type === 'site'" class="fortune-event site-event">
               <circle :cx="overlay.event.x" :cy="overlay.event.y" r="11" />
@@ -198,6 +208,9 @@ function pointLabelY(point: Point2D) {
               <circle class="event-circle" :cx="overlay.event.center.x" :cy="overlay.event.center.y" :r="overlay.event.radius" />
               <circle class="event-vertex" :cx="overlay.event.center.x" :cy="overlay.event.center.y" r="5" />
               <text :x="overlay.event.center.x + 9" :y="overlay.event.center.y - 9">CIRCLE EVENT</text>
+              <text v-if="overlay.event.arcTriple" class="circle-arc-label" :x="overlay.event.center.x + 9" :y="overlay.event.center.y + 8">
+                {{ overlay.event.arcTriple[0] }} / {{ overlay.event.arcTriple[1] }}消失 / {{ overlay.event.arcTriple[2] }}
+              </text>
             </g>
           </g>
           <g v-else-if="overlay.type === 'lune'" class="lune">
@@ -214,6 +227,28 @@ function pointLabelY(point: Point2D) {
             :r="overlay.radius"
           />
           <polygon v-else-if="overlay.type === 'triangle'" :class="['triangle', overlay.status]" :points="trianglePoints(overlay)" />
+          <g v-else-if="overlay.type === 'partition'" class="partition-line">
+            <line
+              v-if="overlay.axis === 'x'"
+              :x1="overlay.value"
+              y1="0"
+              :x2="overlay.value"
+              :y2="height"
+            />
+            <line
+              v-else
+              x1="0"
+              :y1="overlay.value"
+              :x2="width"
+              :y2="overlay.value"
+            />
+            <text
+              :x="overlay.axis === 'x' ? overlay.value + 8 : 42"
+              :y="overlay.axis === 'x' ? 26 : overlay.value - 8"
+            >
+              {{ overlay.label ?? 'split' }}
+            </text>
+          </g>
           <polyline v-else-if="overlay.type === 'searchPath'" class="search-path" :points="pathForSearch(overlay)" />
         </template>
       </g>

@@ -14,6 +14,7 @@ export type GraphType =
   | 'nnDescent';
 
 export type InteractionMode = 'insert' | 'delete' | 'drag' | 'search';
+export type DelaunayStrategy = 'library' | 'divide';
 
 export interface Point2D {
   id: PointId;
@@ -60,6 +61,9 @@ export type Overlay =
       type: 'fortune';
       sweepX: number;
       beachLinePaths: string[];
+      parabolaPaths: { siteId: PointId; path: string }[];
+      breakpoints: { x: number; y: number; leftSiteId: PointId; rightSiteId: PointId }[];
+      beachLineQueue: PointId[];
       cells: string[];
       processedSiteIds: PointId[];
       event?: {
@@ -69,12 +73,20 @@ export type Overlay =
         siteIds: PointId[];
         center?: { x: number; y: number };
         radius?: number;
+        arcTriple?: [PointId, PointId, PointId];
+        disappearingArcId?: PointId;
       };
     }
   | {
       type: 'triangle';
       points: [PointId, PointId, PointId];
       status: 'candidate' | 'kept' | 'deleted';
+      label?: string;
+    }
+  | {
+      type: 'partition';
+      axis: 'x' | 'y';
+      value: number;
       label?: string;
     }
   | {
@@ -99,6 +111,7 @@ export interface AlgorithmParams {
   height: number;
   k: number;
   maxDegree: number;
+  delaunayStrategy?: DelaunayStrategy;
 }
 
 export interface GraphDefinition {

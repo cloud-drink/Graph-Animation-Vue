@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { AnimationStep, GraphDefinition, Point2D } from '../types/graph';
+import type { AnimationStep, GraphDefinition, Overlay, Point2D } from '../types/graph';
 
 const props = defineProps<{
   definition: GraphDefinition;
@@ -20,6 +20,7 @@ function coordinate(point?: Point2D) {
 }
 
 const progress = computed(() => (props.totalSteps ? ((props.currentIndex + 1) / props.totalSteps) * 100 : 0));
+const fortuneOverlay = computed(() => props.currentStep?.overlays?.find((overlay): overlay is Extract<Overlay, { type: 'fortune' }> => overlay.type === 'fortune'));
 
 const calculation = computed(() => {
   const step = props.currentStep;
@@ -64,6 +65,14 @@ const calculation = computed(() => {
     if (overlay.type === 'triangle') {
       rows.push({ label: '三角形', expression: overlay.points.join(' → '), value: overlay.status.toUpperCase() });
     }
+    if (overlay.type === 'partition') {
+      rows.push({
+        label: overlay.label?.startsWith('merge') ? '分治合并' : '分治划分',
+        expression: `${overlay.axis} = ${overlay.value.toFixed(1)}`,
+        value: overlay.label,
+        tone: 'accent',
+      });
+    }
     if (overlay.type === 'searchPath') {
       rows.push({ label: '搜索路径', expression: overlay.pointIds.join(' → '), value: `${overlay.pointIds.length} nodes` });
     }
@@ -74,8 +83,16 @@ const calculation = computed(() => {
       rows.push({ label: '扫描线', expression: `x = ${overlay.sweepX.toFixed(1)}`, value: `${overlay.processedSiteIds.length} sites` });
       rows.push({
         label: 'Beach line',
-        expression: overlay.beachLinePaths.length ? '已处理 sites 的抛物线弧包络' : '等待第一个 site event',
-        value: `${overlay.beachLinePaths.length} arcs`,
+        expression: overlay.beachLineQueue.length ? overlay.beachLineQueue.map((id) => `arc(${id})`).join(' → ') : '等待第一个 site event',
+        value: `${overlay.beachLineQueue.length} arcs`,
+        tone: 'accent',
+      });
+      rows.push({
+        label: 'Breakpoints',
+        expression: overlay.breakpoints.length
+          ? overlay.breakpoints.map((bp) => `${bp.leftSiteId}|${bp.rightSiteId}@(${bp.x.toFixed(0)},${bp.y.toFixed(0)})`).join('  ·  ')
+          : '当前没有相邻弧交点',
+        value: `${overlay.breakpoints.length}`,
       });
       if (overlay.event?.type === 'site') {
         rows.push({ label: 'Site event', expression: `${overlay.event.siteIds[0]} 插入 beach line`, value: `x=${overlay.event.x.toFixed(1)}`, tone: 'accent' });
@@ -83,8 +100,16 @@ const calculation = computed(() => {
       if (overlay.event?.type === 'circle' && overlay.event.center) {
         rows.push({
           label: 'Circle event',
-          expression: `${overlay.event.siteIds.join(', ')} 共圆，中间弧消失`,
+          expression: overlay.event.arcTriple
+            ? `相邻弧：arc(${overlay.event.arcTriple[0]}) → arc(${overlay.event.arcTriple[1]}) → arc(${overlay.event.arcTriple[2]})`
+            : `${overlay.event.siteIds.join(', ')} 共圆`,
           value: `v=(${overlay.event.center.x.toFixed(1)}, ${overlay.event.center.y.toFixed(1)})`,
+          tone: 'danger',
+        });
+        rows.push({
+          label: '消失弧',
+          expression: overlay.event.disappearingArcId ? `arc(${overlay.event.disappearingArcId}) 从 Beach Line 队列中删除` : '中间弧消失',
+          value: 'DELETE',
           tone: 'danger',
         });
       }
@@ -145,6 +170,27 @@ const calculation = computed(() => {
         </article>
       </div>
       <p v-else class="empty-calculation">当前步骤没有额外数值计算。</p>
+    </section>
+
+    <section v-if="fortuneOverlay" class="beach-queue-panel">
+      <p class="eyebrow">Fortune 状态</p>
+      <h3>Beach Line 队列</h3>
+      <div v-if="fortuneOverlay.beachLineQueue.length" class="beach-queue">
+        <template v-for="(arc, index) in fortuneOverlay.beachLineQueue" :key="`${arc}-${index}`">
+          <span
+            class="arc-chip"
+            :class="{ disappearing: fortuneOverlay.event?.type === 'circle' && fortuneOverlay.event.disappearingArcId === arc }"
+          >
+            arc({{ arc }})
+          </span>
+          <i v-if="index < fortuneOverlay.beachLineQueue.length - 1">→</i>
+        </template>
+      </div>
+      <p v-else class="empty-calculation">队列为空，等待第一个 Site Event。</p>
+      <div v-if="fortuneOverlay.event?.type === 'circle' && fortuneOverlay.event.arcTriple" class="circle-summary">
+        <span>相交三弧：{{ fortuneOverlay.event.arcTriple.map((arc) => `arc(${arc})`).join(' → ') }}</span>
+        <strong>消失：arc({{ fortuneOverlay.event.disappearingArcId }})</strong>
+      </div>
     </section>
 
     <section class="metrics">

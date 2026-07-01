@@ -7,7 +7,7 @@ import Toolbar from './components/Toolbar.vue';
 import { buildAnimationSteps } from './algorithms/builders';
 import { buildGraphSearchSteps } from './algorithms/search';
 import { definitions } from './algorithms/definitions';
-import type { AlgorithmParams, GraphType, InteractionMode, Point2D } from './types/graph';
+import type { AlgorithmParams, DelaunayStrategy, GraphType, InteractionMode, Point2D } from './types/graph';
 
 const width = 920;
 const height = 560;
@@ -16,6 +16,7 @@ const mode = ref<InteractionMode>('insert');
 const count = ref(14);
 const k = ref(3);
 const maxDegree = ref(4);
+const delaunayStrategy = ref<DelaunayStrategy>('library');
 const speed = ref(1.2);
 const isPlaying = ref(false);
 const currentIndex = ref(0);
@@ -30,7 +31,7 @@ const canStep = computed(() => steps.value.length > 0);
 const currentDefinition = computed(() => definitions[graphType.value]);
 
 function params(): AlgorithmParams {
-  return { width, height, k: k.value, maxDegree: maxDegree.value };
+  return { width, height, k: k.value, maxDegree: maxDegree.value, delaunayStrategy: delaunayStrategy.value };
 }
 
 function makePoint(x: number, y: number): Point2D {
@@ -183,7 +184,7 @@ async function insertSequential() {
   play();
 }
 
-watch([graphType, k, maxDegree], () => rebuild());
+watch([graphType, k, maxDegree, delaunayStrategy], () => rebuild());
 watch(speed, () => {
   if (isPlaying.value) play();
 });
@@ -200,6 +201,7 @@ generateRandom();
       v-model:count="count"
       v-model:k="k"
       v-model:max-degree="maxDegree"
+      v-model:delaunay-strategy="delaunayStrategy"
       v-model:speed="speed"
       :is-playing="isPlaying"
       :can-step="canStep"

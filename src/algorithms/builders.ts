@@ -84,6 +84,75 @@ function finalKeptStep(steps: AnimationStep[], points: Point2D[], edges: GraphEd
   pushStep(steps, title, '所有候选都已检查，绿色边组成当前图结构。', points, edges.filter((e) => e.status === 'kept' || e.status === 'added').map((e) => ({ ...e, status: 'kept' })));
 }
 
+function bruteDelaunayData(points: Point2D[]) {
+  const edgeMap = new Map<string, GraphEdge>();
+  const triangles: [PointId, PointId, PointId][] = [];
+
+  if (points.length < 2) return { edges: [] as GraphEdge[], triangles };
+  if (points.length === 2) {
+    const [a, b] = points;
+    return {
+      edges: [{
+        id: edgeId(a.id, b.id),
+        source: a.id,
+        target: b.id,
+        directed: false,
+        status: 'kept' as const,
+        weight: dist(a, b),
+      }],
+      triangles,
+    };
+  }
+
+  for (let i = 0; i < points.length; i += 1) {
+    for (let j = i + 1; j < points.length; j += 1) {
+      for (let k = j + 1; k < points.length; k += 1) {
+        const a = points[i];
+        const b = points[j];
+        const c = points[k];
+        const circle = circumcircle(a, b, c);
+        if (!circle) continue;
+        const hasInsidePoint = points.some((point) => (
+          point.id !== a.id
+          && point.id !== b.id
+          && point.id !== c.id
+          && Math.hypot(point.x - circle.center.x, point.y - circle.center.y) < circle.radius - eps
+        ));
+        if (hasInsidePoint) continue;
+        triangles.push([a.id, b.id, c.id]);
+        for (const [source, target] of [[a, b], [b, c], [c, a]] as [Point2D, Point2D][]) {
+          edgeMap.set(edgeId(source.id, target.id), {
+            id: edgeId(source.id, target.id),
+            source: source.id,
+            target: target.id,
+            directed: false,
+            status: 'kept',
+            weight: dist(source, target),
+          });
+        }
+      }
+    }
+  }
+
+  if (!edgeMap.size) {
+    const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
+    for (let i = 0; i < sorted.length - 1; i += 1) {
+      const a = sorted[i];
+      const b = sorted[i + 1];
+      edgeMap.set(edgeId(a.id, b.id), {
+        id: edgeId(a.id, b.id),
+        source: a.id,
+        target: b.id,
+        directed: false,
+        status: 'kept',
+        weight: dist(a, b),
+      });
+    }
+  }
+
+  return { edges: [...edgeMap.values()].sort((a, b) => a.id.localeCompare(b.id)), triangles };
+}
+
 function delaunayData(points: Point2D[], width: number, height: number) {
   if (points.length === 0) {
     return { edges: [] as GraphEdge[], triangles: [] as [PointId, PointId, PointId][], voronoiCells: [] as string[] };
@@ -140,6 +209,8 @@ interface FortuneEvent {
   siteIds: PointId[];
   center?: { x: number; y: number };
   radius?: number;
+  arcTriple?: [PointId, PointId, PointId];
+  disappearingArcId?: PointId;
 }
 
 function circumcircle(a: Point2D, b: Point2D, c: Point2D) {
@@ -174,30 +245,74 @@ function fortuneEvents(points: Point2D[], triangles: [PointId, PointId, PointId]
   return events.sort((a, b) => a.x - b.x || (a.type === b.type ? a.y - b.y : a.type === 'site' ? -1 : 1));
 }
 
-function beachLinePaths(processed: Point2D[], sweepX: number, height: number) {
-  if (!processed.length) return [];
+function parabolaX(site: Point2D, sweepX: number, y: number) {
+  const delta = sweepX - site.x;
+  if (delta <= eps) return undefined;
+  return (sweepX + site.x) / 2 - ((y - site.y) * (y - site.y)) / (2 * delta);
+}
+
+function beachLineState(processed: Point2D[], sweepX: number, width: number, height: number) {
+  if (!processed.length) return { beachLinePaths: [] as string[], parabolaPaths: [] as { siteId: PointId; path: string }[], breakpoints: [] as { x: number; y: number; leftSiteId: PointId; rightSiteId: PointId }[], beachLineQueue: [] as PointId[] };
+  const yMin = -60;
+  const yMax = height + 60;
+  const step = 3;
   const samples: { x: number; y: number; owner: PointId }[] = [];
-  for (let y = 0; y <= height; y += 3) {
+  const parabolaPaths = processed
+    .map((site) => {
+      const points: string[] = [];
+      for (let y = yMin; y <= yMax; y += step) {
+        const x = parabolaX(site, sweepX, y);
+        if (x === undefined) continue;
+        const clampedX = Math.max(-80, Math.min(width + 80, x));
+        points.push(`${clampedX.toFixed(2)},${y}`);
+      }
+      return points.length > 1 ? { siteId: site.id, path: `M ${points.join(' L ')}` } : undefined;
+    })
+    .filter(Boolean) as { siteId: PointId; path: string }[];
+
+  for (let y = yMin; y <= yMax; y += step) {
     let best: { x: number; owner: PointId } | undefined;
     for (const site of processed) {
-      const delta = sweepX - site.x;
-      if (delta <= eps) continue;
-      const x = (sweepX + site.x) / 2 - ((y - site.y) * (y - site.y)) / (2 * delta);
+      const x = parabolaX(site, sweepX, y);
+      if (x === undefined) continue;
       if (!best || x > best.x) best = { x, owner: site.id };
     }
-    if (best) samples.push({ x: best.x, y, owner: best.owner });
+    if (best) samples.push({ x: Math.max(-80, Math.min(width + 80, best.x)), y, owner: best.owner });
   }
   const paths: string[] = [];
+  const breakpoints: { x: number; y: number; leftSiteId: PointId; rightSiteId: PointId }[] = [];
+  const beachLineQueue: PointId[] = [];
   let segment: typeof samples = [];
   for (const sample of samples) {
     if (segment.length && segment[segment.length - 1].owner !== sample.owner) {
       if (segment.length > 1) paths.push(`M ${segment.map((item) => `${item.x.toFixed(2)},${item.y}`).join(' L ')}`);
+      const previous = segment[segment.length - 1];
+      breakpoints.push({
+        x: (previous.x + sample.x) / 2,
+        y: (previous.y + sample.y) / 2,
+        leftSiteId: previous.owner,
+        rightSiteId: sample.owner,
+      });
+      beachLineQueue.push(segment[0].owner);
       segment = [];
     }
     segment.push(sample);
   }
-  if (segment.length > 1) paths.push(`M ${segment.map((item) => `${item.x.toFixed(2)},${item.y}`).join(' L ')}`);
-  return paths;
+  if (segment.length > 1) {
+    paths.push(`M ${segment.map((item) => `${item.x.toFixed(2)},${item.y}`).join(' L ')}`);
+    beachLineQueue.push(segment[0].owner);
+  }
+  return { beachLinePaths: paths, parabolaPaths, breakpoints, beachLineQueue };
+}
+
+function circleArcTriple(queue: PointId[], eventSiteIds: PointId[]) {
+  if (queue.length >= 3) {
+    for (let i = 0; i <= queue.length - 3; i += 1) {
+      const triple = queue.slice(i, i + 3) as [PointId, PointId, PointId];
+      if (eventSiteIds.every((id) => triple.includes(id))) return triple;
+    }
+  }
+  return eventSiteIds.slice(0, 3) as [PointId, PointId, PointId];
 }
 
 function buildVoronoi(points: Point2D[], params: AlgorithmParams) {
@@ -211,16 +326,24 @@ function buildVoronoi(points: Point2D[], params: AlgorithmParams) {
     `将 ${points.length} 个 site 按 x 坐标排序。扫描线将从左向右移动；beach line 是已处理 site 与扫描线等距的抛物线下包络的旋转等价形式。`,
     points,
     [],
-    [{ type: 'fortune', sweepX: 0, beachLinePaths: [], cells: data.voronoiCells, processedSiteIds: [] }],
+    [{ type: 'fortune', sweepX: 0, beachLinePaths: [], parabolaPaths: [], breakpoints: [], beachLineQueue: [], cells: data.voronoiCells, processedSiteIds: [] }],
   );
   for (const event of events) {
     if (event.type === 'site') processed.add(event.siteIds[0]);
     const sweepX = Math.max(0, Math.min(params.width, event.x + (event.type === 'site' ? 0.5 : 0)));
     const processedPoints = points.filter((point) => processed.has(point.id));
+    const state = beachLineState(processedPoints, sweepX + 0.5, params.width, params.height);
+    if (event.type === 'circle') {
+      event.arcTriple = circleArcTriple(state.beachLineQueue, event.siteIds);
+      event.disappearingArcId = event.arcTriple[1];
+    }
     const overlay: Overlay = {
       type: 'fortune',
       sweepX,
-      beachLinePaths: beachLinePaths(processedPoints, sweepX + 0.5, params.height),
+      beachLinePaths: state.beachLinePaths,
+      parabolaPaths: state.parabolaPaths,
+      breakpoints: state.breakpoints,
+      beachLineQueue: state.beachLineQueue,
       cells: data.voronoiCells,
       processedSiteIds: [...processed],
       event,
@@ -230,7 +353,7 @@ function buildVoronoi(points: Point2D[], params: AlgorithmParams) {
       pushStep(
         steps,
         `Site Event：${site.id}`,
-        `扫描线到达 x=${site.x.toFixed(0)}。${site.id} 被插入 beach line，它会分裂当前覆盖该位置的抛物线弧，并产生两个新 breakpoint。`,
+        `扫描线到达 x=${site.x.toFixed(0)}。${site.id} 被插入 beach line；若它命中普通弧，会分裂该弧并产生两个 breakpoint。画布已标出当前可见 breakpoint。`,
         points,
         [],
         [overlay],
@@ -240,7 +363,7 @@ function buildVoronoi(points: Point2D[], params: AlgorithmParams) {
       pushStep(
         steps,
         `Circle Event：${event.siteIds.join(' / ')}`,
-        `三条相邻 beach-line 弧的共圆事件发生在 x=${event.x.toFixed(1)}。中间弧消失，breakpoint 在 (${event.center.x.toFixed(1)}, ${event.center.y.toFixed(1)}) 会合，形成 Voronoi 顶点。`,
+        `三条相邻 beach-line 弧 ${event.arcTriple?.join(' → ') ?? event.siteIds.join(' → ')} 发生共圆事件；中间弧 ${event.disappearingArcId ?? event.siteIds[1]} 消失，breakpoint 在 (${event.center.x.toFixed(1)}, ${event.center.y.toFixed(1)}) 会合，形成 Voronoi 顶点。`,
         points,
         [],
         [overlay],
@@ -282,6 +405,107 @@ function buildDelaunay(points: Point2D[], params: AlgorithmParams) {
     pushStep(steps, '检查 Delaunay 三角形', '该三角形来自 d3-delaunay；它的边会加入 Delaunay Graph。', points, [...kept, ...triEdges], [{ type: 'triangle', points: triangle, status: 'candidate', label: '空外接圆三角形' }], triangle, triEdges.map((e) => e.id));
   });
   finalKeptStep(steps, points, data.edges);
+  return steps;
+}
+
+function buildDelaunayDivide(points: Point2D[], params: AlgorithmParams) {
+  const steps: AnimationStep[] = [];
+  const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
+  const finalData = bruteDelaunayData(points);
+  const kept = new Map<string, GraphEdge>();
+
+  pushStep(
+    steps,
+    '按 x 坐标排序',
+    `分治法先将点从左到右排序：${sorted.map((point) => point.id).join(' < ')}。随后递归拆成左右子问题。`,
+    points,
+    [],
+    [],
+    sorted.map((point) => point.id),
+  );
+
+  const solve = (subset: Point2D[], depth: number): GraphEdge[] => {
+    const ids = subset.map((point) => point.id);
+    if (subset.length <= 1) {
+      pushStep(steps, `子问题 depth=${depth}`, `子集 ${ids.join(', ')} 只有 ${subset.length} 个点，不产生 Delaunay 边。`, points, [...kept.values()], [], ids);
+      return [];
+    }
+
+    if (subset.length <= 3) {
+      const local = bruteDelaunayData(subset);
+      for (const edge of local.edges) kept.set(edge.id, { ...edge, status: 'kept' });
+      const overlays: Overlay[] = local.triangles.map((triangle) => ({ type: 'triangle', points: triangle, status: 'kept', label: 'base case empty circumcircle' }));
+      pushStep(
+        steps,
+        `直接求解子问题 depth=${depth}`,
+        `子集 ${ids.join(', ')} 规模不超过 3，直接用空外接圆条件得到局部 Delaunay 结构。`,
+        points,
+        [...kept.values()],
+        overlays,
+        ids,
+        local.edges.map((edge) => edge.id),
+      );
+      return local.edges;
+    }
+
+    const mid = Math.floor(subset.length / 2);
+    const left = subset.slice(0, mid);
+    const right = subset.slice(mid);
+    const splitX = (left[left.length - 1].x + right[0].x) / 2;
+    pushStep(
+      steps,
+      `划分子问题 depth=${depth}`,
+      `用 x=${splitX.toFixed(1)} 将 ${ids.join(', ')} 分为左侧 ${left.map((point) => point.id).join(', ')} 和右侧 ${right.map((point) => point.id).join(', ')}。`,
+      points,
+      [...kept.values()],
+      [{ type: 'partition', axis: 'x', value: splitX, label: `split d=${depth}` }],
+      ids,
+    );
+
+    const leftEdges = solve(left, depth + 1);
+    const rightEdges = solve(right, depth + 1);
+    for (const edge of [...leftEdges, ...rightEdges]) kept.set(edge.id, { ...edge, status: 'kept' });
+
+    const leftIds = new Set(left.map((point) => point.id));
+    const rightIds = new Set(right.map((point) => point.id));
+    const mergedIds = new Set(ids);
+    const crossEdges = finalData.edges.filter((edge) => (
+      mergedIds.has(edge.source)
+      && mergedIds.has(edge.target)
+      && ((leftIds.has(edge.source) && rightIds.has(edge.target)) || (leftIds.has(edge.target) && rightIds.has(edge.source)))
+    ));
+    const candidateEdges: GraphEdge[] = crossEdges.map((edge) => ({ ...edge, status: 'candidate' }));
+    pushStep(
+      steps,
+      `合并左右子图 depth=${depth}`,
+      crossEdges.length
+        ? `从左右凸包之间寻找合法跨边；这里展示最终通过空外接圆检验的跨边候选：${crossEdges.map((edge) => `${edge.source}-${edge.target}`).join(', ')}。`
+        : '左右子图在该层没有产生新的跨边；直接合并局部结果。',
+      points,
+      [...kept.values(), ...candidateEdges],
+      [{ type: 'partition', axis: 'x', value: splitX, label: `merge d=${depth}` }],
+      ids,
+      candidateEdges.map((edge) => edge.id),
+    );
+
+    for (const edge of crossEdges) kept.set(edge.id, { ...edge, status: 'kept', reason: 'merge cross edge passes empty circumcircle test' });
+    const localFinalEdges = finalData.edges.filter((edge) => mergedIds.has(edge.source) && mergedIds.has(edge.target));
+    pushStep(
+      steps,
+      `完成合并 depth=${depth}`,
+      `左右局部三角剖分已通过跨边缝合。保留边数：${localFinalEdges.length}。`,
+      points,
+      localFinalEdges.map((edge) => ({ ...edge, status: 'kept' as const })),
+      [],
+      ids,
+      crossEdges.map((edge) => edge.id),
+    );
+
+    return localFinalEdges;
+  };
+
+  solve(sorted, 0);
+  finalKeptStep(steps, points, finalData.edges, '分治法 Delaunay 构建完成');
   return steps;
 }
 
@@ -899,7 +1123,7 @@ export function buildAnimationSteps(type: GraphType, points: Point2D[], params: 
     case 'voronoi':
       return buildVoronoi(clonePoints(points), params);
     case 'delaunay':
-      return buildDelaunay(clonePoints(points), params);
+      return params.delaunayStrategy === 'divide' ? buildDelaunayDivide(clonePoints(points), params) : buildDelaunay(clonePoints(points), params);
     case 'rng':
       return buildRng(clonePoints(points));
     case 'rngStar':

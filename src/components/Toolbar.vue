@@ -14,7 +14,7 @@ import {
   SkipForward,
   Trash2,
 } from 'lucide-vue-next';
-import type { GraphType, InteractionMode } from '../types/graph';
+import type { DelaunayStrategy, GraphType, InteractionMode } from '../types/graph';
 import { graphOptions } from '../algorithms/definitions';
 
 defineProps<{
@@ -23,6 +23,7 @@ defineProps<{
   count: number;
   k: number;
   maxDegree: number;
+  delaunayStrategy: DelaunayStrategy;
   speed: number;
   isPlaying: boolean;
   canStep: boolean;
@@ -34,6 +35,7 @@ defineEmits<{
   'update:count': [value: number];
   'update:k': [value: number];
   'update:maxDegree': [value: number];
+  'update:delaunayStrategy': [value: DelaunayStrategy];
   'update:speed': [value: number];
   play: [];
   pause: [];
@@ -73,6 +75,13 @@ defineEmits<{
     <label class="field compact">
       <span>M</span>
       <input type="number" min="1" max="12" :value="maxDegree" @input="$emit('update:maxDegree', Number(($event.target as HTMLInputElement).value))" />
+    </label>
+    <label v-if="graphType === 'delaunay'" class="field">
+      <span>构建</span>
+      <select :value="delaunayStrategy" @change="$emit('update:delaunayStrategy', ($event.target as HTMLSelectElement).value as DelaunayStrategy)">
+        <option value="library">库构建</option>
+        <option value="divide">分治法</option>
+      </select>
     </label>
     <div class="actions">
       <button title="自动生成点" @click="$emit('generate')"><Shuffle :size="16" />随机</button>
